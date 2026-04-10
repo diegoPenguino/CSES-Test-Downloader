@@ -1,0 +1,10 @@
+# Packaged extension archives
+*.zip
+*.crx
+
+# Chrome extension keys
+*.pem
+
+# OS files
+.DS_Store
+Thumbs.db

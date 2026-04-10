@@ -1,0 +1,33 @@
+/* CSES Test Case Downloader — injected styles */
+
+#cses-dl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 16px;
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  color: #fff;
+  background: #1a73e8;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+}
+
+#cses-dl-btn:hover:not(:disabled) {
+  background: #1558b0;
+}
+
+#cses-dl-btn:active:not(:disabled) {
+  background: #104a96;
+  box-shadow: none;
+}
+
+#cses-dl-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
