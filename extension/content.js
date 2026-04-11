@@ -99,11 +99,17 @@
     btn.disabled = true;
 
     try {
-      const tests = extractTestsWithSubtasks();
+      let tests = extractTestsWithSubtasks();
 
+      // No-subtask fallback: if the page carries no subtask info, treat every
+      // test as belonging to a single subtask worth 100 points.
       if (tests.length === 0) {
-        alert('No subtask-aware test cases found on this page.');
-        return;
+        const pairs = extractPairs();
+        if (pairs.length === 0) {
+          alert('No test case pairs found on this page.');
+          return;
+        }
+        tests = pairs.map(p => ({ ...p, subtasks: [1] }));
       }
 
       const pointsBySubtask = extractSubtaskPoints();
@@ -121,14 +127,22 @@
         }
       );
 
-      const subtasks = [...new Set(tests.flatMap(t => t.subtasks))].sort((a, b) => a - b);
+      let subtasks = [...new Set(tests.flatMap(t => t.subtasks))].sort((a, b) => a - b);
+      // Safety net: if subtask membership is still absent, lump everything together.
+      if (subtasks.length === 0) {
+        for (const t of tests) t.subtasks = [1];
+        subtasks = [1];
+      }
+
+      // When the page has no subtask data at all, default points to 100.
+      const defaultPoints = pointsBySubtask.size === 0 ? '100' : '<POINTS>';
       const taskMeta = extractTaskMetadata();
       const zipFiles = [];
       const genLines = [];
       let caseIdx = 0;
 
       for (const subtask of subtasks) {
-        const points = pointsBySubtask.get(subtask) ?? '<POINTS>';
+        const points = pointsBySubtask.get(subtask) ?? defaultPoints;
         genLines.push(`# ST: ${points}`);
 
         for (const test of tests) {
@@ -140,7 +154,7 @@
 
           zipFiles.push({ name: `input/input${caseIdx}.txt`, content: cached.inputText });
           zipFiles.push({ name: `output/output${caseIdx}.txt`, content: cached.outputText });
-          genLines.push(String(caseIdx));
+          genLines.push(String(caseIdx+1));
           caseIdx++;
         }
       }

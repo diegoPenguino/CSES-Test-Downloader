@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CSES Test Case Downloader",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Extract and download all test cases from a CSES submission result page as a ZIP archive.",
   "content_scripts": [
     {
