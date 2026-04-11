@@ -11,15 +11,27 @@ Chrome extension that extracts all input and correct output test cases from a CS
 ## Features
 
 - Works on `cses.fi` pages only
-- Injects a `Download Test Cases` button into the submission result page
+- Injects two buttons into the submission result page:
+  - `Download Test Cases` (original flat format)
+  - `Download Italian CMS ZIP` (Italian CMS-ready format)
 - Fetches test inputs and correct outputs with session credentials included
-- Downloads files as:
+- Flat mode downloads files as:
   - `input0.txt`
   - `output0.txt`
   - `input1.txt`
   - `output1.txt`
-- Bundles everything into `test_cases.zip`
-- Uses plain JavaScript with no external libraries
+- Italian CMS mode creates:
+  - `input/input0.txt`, `input/input1.txt`, ...
+  - `output/output0.txt`, `output/output1.txt`, ...
+  - `gen/GEN` file with subtask sections (`# ST: <POINTS>`)
+  - `task.yaml` with CMS task metadata (`name`, `title`, limits, scoring mode, etc.)
+  - `statement/statement.pdf` placeholder containing `FILL ME!`
+- Italian CMS mode duplicates test cases across subtasks when needed (for cases like `Subtask: 1, 2, 3, 6`)
+- Bundles archives as:
+  - `test_cases.zip` (flat)
+  - `test_cases_italian.zip` (Italian CMS)
+
+Fill accordingly the files `task.yaml`, `gen/GEN` and `statement/statement.pdf` after downloading the Italian CMS ZIP, since these files are generated with placeholder content mostly for demonstration purposes.
 
 ## Load In Chrome
 
@@ -52,7 +64,6 @@ Chrome extension that extracts all input and correct output test cases from a CS
 ## Notes
 
 - The extension depends on your existing logged-in CSES session.
-- The current manifest references icon files. If you do not want icons, remove the `icons` section from `extension/manifest.json`.
 
 ## License
 

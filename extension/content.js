@@ -14,30 +14,40 @@
   // Button injection
   // ---------------------------------------------------------------------------
   function injectButton() {
-    if (document.getElementById('cses-dl-btn')) return;
+    if (document.getElementById('cses-dl-wrap')) return;
 
-    const btn = document.createElement('button');
-    btn.id = 'cses-dl-btn';
-    btn.textContent = 'Download Test Cases';
-    btn.addEventListener('click', handleDownload);
+    const wrap = document.createElement('div');
+    wrap.id = 'cses-dl-wrap';
+
+    const flatBtn = document.createElement('button');
+    flatBtn.id = 'cses-dl-btn';
+    flatBtn.textContent = 'Download Test Cases';
+    flatBtn.addEventListener('click', handleDownloadFlat);
+
+    const italianBtn = document.createElement('button');
+    italianBtn.id = 'cses-dl-italian-btn';
+    italianBtn.textContent = 'Download Italian CMS ZIP';
+    italianBtn.addEventListener('click', handleDownloadItalian);
+
+    wrap.append(flatBtn, italianBtn);
 
     // Try to place the button just before the "Test details" collapsible section.
     const testDetailsHeader = [...document.querySelectorAll('h3.caption')]
       .find(h => h.textContent.trim() === 'Test details');
 
     if (testDetailsHeader && testDetailsHeader.closest('.closeable')) {
-      testDetailsHeader.closest('.closeable').before(btn);
+      testDetailsHeader.closest('.closeable').before(wrap);
     } else {
       // Fallback: prepend to main content area.
       const content = document.querySelector('.content') || document.body;
-      content.prepend(btn);
+      content.prepend(wrap);
     }
   }
 
   // ---------------------------------------------------------------------------
   // Click handler
   // ---------------------------------------------------------------------------
-  async function handleDownload() {
+  async function handleDownloadFlat() {
     const btn = document.getElementById('cses-dl-btn');
     btn.disabled = true;
 
@@ -84,6 +94,91 @@
     }
   }
 
+  async function handleDownloadItalian() {
+    const btn = document.getElementById('cses-dl-italian-btn');
+    btn.disabled = true;
+
+    try {
+      const tests = extractTestsWithSubtasks();
+
+      if (tests.length === 0) {
+        alert('No subtask-aware test cases found on this page.');
+        return;
+      }
+
+      const pointsBySubtask = extractSubtaskPoints();
+      const uniqueByPair = new Map();
+      for (const t of tests) {
+        const key = `${t.inputUrl}|${t.outputUrl}`;
+        if (!uniqueByPair.has(key)) uniqueByPair.set(key, t);
+      }
+
+      const uniqueTests = [...uniqueByPair.values()];
+      const contentsByPair = await fetchPairContents(
+        uniqueTests,
+        (done, total) => {
+          btn.textContent = `Italian ZIP: fetching ${done} / ${total} unique pairs…`;
+        }
+      );
+
+      const subtasks = [...new Set(tests.flatMap(t => t.subtasks))].sort((a, b) => a - b);
+      const taskMeta = extractTaskMetadata();
+      const zipFiles = [];
+      const genLines = [];
+      let caseIdx = 0;
+
+      for (const subtask of subtasks) {
+        const points = pointsBySubtask.get(subtask) ?? '<POINTS>';
+        genLines.push(`# ST: ${points}`);
+
+        for (const test of tests) {
+          if (!test.subtasks.includes(subtask)) continue;
+
+          const key = `${test.inputUrl}|${test.outputUrl}`;
+          const cached = contentsByPair.get(key);
+          if (!cached) continue;
+
+          zipFiles.push({ name: `input/input${caseIdx}.txt`, content: cached.inputText });
+          zipFiles.push({ name: `output/output${caseIdx}.txt`, content: cached.outputText });
+          genLines.push(String(caseIdx));
+          caseIdx++;
+        }
+      }
+
+      zipFiles.push({ name: 'gen/GEN', content: `${genLines.join('\n')}\n` });
+      zipFiles.push({ name: 'statement/', content: '' });
+      zipFiles.push({ name: 'statement/statement.pdf', content: buildPlaceholderStatementPdf() });
+      zipFiles.push({
+        name: 'task.yaml',
+        content: [
+          `name: ${yamlQuote(taskMeta.name)}`,
+          `title: ${yamlQuote(taskMeta.title)}`,
+          'time_limit: 1',
+          'memory_limit: 256',
+          `n_input: ${caseIdx}`,
+          'public_testcases: all',
+          'score_mod: max_subtask',
+          'infile: ""',
+          'outfile: ""',
+          'token_mode: disabled',
+        ].join('\n') + '\n',
+      });
+
+      btn.textContent = 'Italian ZIP: building archive…';
+      const zipBytes = buildZip(zipFiles);
+      triggerDownload(zipBytes, 'test_cases_italian.zip');
+      btn.textContent = `Italian ZIP: downloaded ${caseIdx} cases ✓`;
+      setTimeout(() => { btn.textContent = 'Download Italian CMS ZIP'; }, 3000);
+
+    } catch (err) {
+      console.error('[CSES Downloader]', err);
+      alert(`Italian ZIP download failed: ${err.message}`);
+      btn.textContent = 'Download Italian CMS ZIP';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Pair extraction
   // ---------------------------------------------------------------------------
@@ -115,6 +210,215 @@
       inputUrl:  inputUrls[i],
       outputUrl: outputUrls[i],
     }));
+  }
+
+  function extractTestsWithSubtasks() {
+    const detailed = extractDetailedTestsWithSubtasks();
+    if (detailed.length > 0) return detailed;
+
+    // Fallback: derive one subtask per test from the summary table.
+    const pairs = extractPairs();
+    const rows = getTestResultRows();
+    const tests = [];
+
+    const count = Math.min(pairs.length, rows.length);
+    for (let i = 0; i < count; i++) {
+      const subtask = parseSingleSubtaskFromResultRow(rows[i]);
+      if (!Number.isFinite(subtask)) continue;
+
+      tests.push({
+        inputUrl: pairs[i].inputUrl,
+        outputUrl: pairs[i].outputUrl,
+        subtasks: [subtask],
+      });
+    }
+
+    return tests;
+  }
+
+  function extractDetailedTestsWithSubtasks() {
+    const toAbsolute = href => 'https://cses.fi' + href;
+    const headers = [...document.querySelectorAll('h4[id^="test"]')];
+    const tests = [];
+
+    for (const header of headers) {
+      let cursor = header.nextElementSibling;
+      let inputUrl = null;
+      let outputUrl = null;
+      let subtasks = [];
+
+      while (cursor && cursor.tagName !== 'H4') {
+        if (cursor.tagName === 'P') {
+          const parsed = parseSubtasksFromText(cursor.textContent || '');
+          if (parsed.length > 0) subtasks = parsed;
+        }
+
+        if (!inputUrl) {
+          const inputLink = cursor.querySelector('a.save[href^="/save/1/"]');
+          if (inputLink) inputUrl = toAbsolute(inputLink.getAttribute('href'));
+        }
+
+        if (!outputUrl) {
+          const outputLink = cursor.querySelector('a.save[href^="/save/2/"]');
+          if (outputLink) outputUrl = toAbsolute(outputLink.getAttribute('href'));
+        }
+
+        cursor = cursor.nextElementSibling;
+      }
+
+      if (!inputUrl || !outputUrl || subtasks.length === 0) continue;
+      tests.push({ inputUrl, outputUrl, subtasks });
+    }
+
+    return tests;
+  }
+
+  function parseSubtasksFromText(text) {
+    if (!text) return [];
+    if (!/^\s*Subtask\s*:/i.test(text)) return [];
+
+    const matches = text.match(/\d+/g) || [];
+    return [...new Set(matches.map(n => Number(n)).filter(Number.isFinite))].sort((a, b) => a - b);
+  }
+
+  function getTestResultRows() {
+    const tables = [...document.querySelectorAll('table')];
+    const testResults = tables.find(t => {
+      const caption = t.querySelector('caption');
+      return caption && /Test\s*results/i.test((caption.textContent || '').replace(/\u00a0/g, ' '));
+    });
+    return testResults ? [...testResults.querySelectorAll('tbody tr')] : [];
+  }
+
+  function parseSingleSubtaskFromResultRow(row) {
+    const cells = row.querySelectorAll('td');
+    if (cells.length < 4) return NaN;
+    const m = (cells[3].textContent || '').match(/\d+/);
+    return m ? Number(m[0]) : NaN;
+  }
+
+  function extractSubtaskPoints() {
+    const result = new Map();
+    const tables = [...document.querySelectorAll('table')];
+    const feedbackTable = tables.find(t => {
+      const caption = t.querySelector('caption');
+      return caption && /Feedback/i.test(caption.textContent || '');
+    });
+
+    if (!feedbackTable) return result;
+
+    const rows = feedbackTable.querySelectorAll('tbody tr');
+    rows.forEach(row => {
+      const cells = row.querySelectorAll('td');
+      if (cells.length < 3) return;
+
+      const subtaskMatch = (cells[0].textContent || '').match(/\d+/);
+      if (!subtaskMatch) return;
+      const subtask = Number(subtaskMatch[0]);
+
+      const pointsText = (cells[2].textContent || '').trim();
+      if (!pointsText) return;
+      result.set(subtask, pointsText);
+    });
+
+    return result;
+  }
+
+  function extractTaskMetadata() {
+    const title = extractTaskTitle();
+    const name = slugifyTaskName(title);
+    return { title, name };
+  }
+
+  function extractTaskTitle() {
+    const titleNode = document.querySelector('.title-block h1') || document.querySelector('h1');
+    const fromNode = (titleNode?.textContent || '').trim();
+    if (fromNode) return fromNode;
+
+    const fromDocTitle = (document.title || '').replace(/\s*-\s*CSES\s*$/i, '').trim();
+    return fromDocTitle || 'CSES Task';
+  }
+
+  function slugifyTaskName(title) {
+    const normalized = (title || 'task')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return normalized || 'task';
+  }
+
+  function yamlQuote(value) {
+    return `"${String(value).replace(/"/g, '\\"')}"`;
+  }
+
+  function buildPlaceholderStatementPdf() {
+    return [
+      '%PDF-1.4',
+      '1 0 obj',
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      'endobj',
+      '2 0 obj',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      'endobj',
+      '3 0 obj',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+      'endobj',
+      '4 0 obj',
+      '<< /Length 43 >>',
+      'stream',
+      'BT',
+      '/F1 36 Tf',
+      '120 700 Td',
+      '(FILL ME!) Tj',
+      'ET',
+      'endstream',
+      'endobj',
+      '5 0 obj',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      'endobj',
+      'xref',
+      '0 6',
+      '0000000000 65535 f ',
+      '0000000010 00000 n ',
+      '0000000063 00000 n ',
+      '0000000120 00000 n ',
+      '0000000246 00000 n ',
+      '0000000338 00000 n ',
+      'trailer',
+      '<< /Root 1 0 R /Size 6 >>',
+      'startxref',
+      '408',
+      '%%EOF',
+      '',
+    ].join('\n');
+  }
+
+  async function fetchPairContents(tests, onProgress) {
+    const BATCH = 5;
+    const entries = new Map();
+
+    for (let i = 0; i < tests.length; i += BATCH) {
+      const batch = tests.slice(i, i + BATCH);
+      const results = await Promise.all(
+        batch.map(({ inputUrl, outputUrl }) =>
+          Promise.all([fetchText(inputUrl), fetchText(outputUrl)])
+            .then(([inputText, outputText]) => ({ inputUrl, outputUrl, inputText, outputText }))
+        )
+      );
+
+      for (const r of results) {
+        const key = `${r.inputUrl}|${r.outputUrl}`;
+        entries.set(key, { inputText: r.inputText, outputText: r.outputText });
+      }
+
+      if (onProgress) {
+        onProgress(Math.min(i + BATCH, tests.length), tests.length);
+      }
+    }
+
+    return entries;
   }
 
   // ---------------------------------------------------------------------------

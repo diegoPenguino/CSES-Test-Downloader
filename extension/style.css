@@ -1,10 +1,17 @@
 /* CSES Test Case Downloader — injected styles */
 
-#cses-dl-btn {
+#cses-dl-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+
+#cses-dl-btn,
+#cses-dl-italian-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 12px 0 16px;
   padding: 8px 18px;
   font-size: 14px;
   font-weight: 600;
@@ -18,6 +25,10 @@
   box-shadow: 0 1px 3px rgba(0,0,0,.25);
 }
 
+#cses-dl-btn {
+  background: #1a73e8;
+}
+
 #cses-dl-btn:hover:not(:disabled) {
   background: #1558b0;
 }
@@ -27,7 +38,21 @@
   box-shadow: none;
 }
 
-#cses-dl-btn:disabled {
+#cses-dl-italian-btn {
+  background: #0b8f55;
+}
+
+#cses-dl-italian-btn:hover:not(:disabled) {
+  background: #0a7748;
+}
+
+#cses-dl-italian-btn:active:not(:disabled) {
+  background: #085f39;
+  box-shadow: none;
+}
+
+#cses-dl-btn:disabled,
+#cses-dl-italian-btn:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }
